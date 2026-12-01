@@ -9,6 +9,7 @@
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
+    "@rag/database": "workspace:*",
     "mammoth": "^1.11.0",
     "pdfjs-dist": "^5.4.530"
   }
