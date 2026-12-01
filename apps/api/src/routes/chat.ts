@@ -45,6 +45,9 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
     });
 
     reply.hijack();
+    for (const [name, value] of Object.entries(reply.getHeaders())) {
+      if (value !== undefined) reply.raw.setHeader(name, value);
+    }
     reply.raw.writeHead(200, {
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
@@ -53,7 +56,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
     });
 
     let disconnected = false;
-    request.raw.on("close", () => {
+    reply.raw.on("close", () => {
       disconnected = true;
     });
 
