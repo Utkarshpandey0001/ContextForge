@@ -1,7 +1,12 @@
 import { getConfig } from "@rag/config";
 import { getDatabase } from "@rag/database";
 import { enqueueDocumentIngestion } from "@rag/queue";
-import { createDocumentObjectKey, deleteObject, uploadObject } from "@rag/storage";
+import {
+  createDocumentObjectKey,
+  createPresignedDownloadUrl,
+  deleteObject,
+  uploadObject,
+} from "@rag/storage";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authenticate, requireWorkspaceMembership } from "../auth";
@@ -169,5 +174,25 @@ export async function registerDocumentRoutes(app: FastifyInstance): Promise<void
     const status = rows[0];
     if (!status) throw new AppError("DOCUMENT_NOT_FOUND", "Document not found", 404);
     return { document: status };
+  });
+
+  app.get("/v1/documents/:id/source", { preHandler: authenticate }, async (request) => {
+    const { id } = documentParamsSchema.parse(request.params);
+    const sql = getDatabase();
+    const rows = await sql<{ object_key: string }[]>`
+      SELECT d.object_key
+      FROM documents d
+      JOIN workspace_members wm ON wm.workspace_id = d.workspace_id
+      WHERE d.id = ${id}
+        AND wm.user_id = ${request.user.sub}
+        AND d.deleted_at IS NULL
+        AND d.status NOT IN ('deleting', 'deleted')
+    `;
+    const document = rows[0];
+    if (!document) throw new AppError("DOCUMENT_NOT_FOUND", "Document not found", 404);
+    return {
+      url: createPresignedDownloadUrl(document.object_key, 300),
+      expiresInSeconds: 300,
+    };
   });
 }
