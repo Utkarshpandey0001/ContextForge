@@ -195,4 +195,43 @@ export async function registerDocumentRoutes(app: FastifyInstance): Promise<void
       expiresInSeconds: 300,
     };
   });
+
+  app.delete("/v1/documents/:id", { preHandler: authenticate }, async (request, reply) => {
+    const { id } = documentParamsSchema.parse(request.params);
+    const sql = getDatabase();
+    const document = await sql.begin(async (transaction) => {
+      const rows = await transaction<{ object_key: string; status: string }[]>`
+        SELECT d.object_key, d.status
+        FROM documents d
+        JOIN workspace_members wm ON wm.workspace_id = d.workspace_id
+        WHERE d.id = ${id} AND wm.user_id = ${request.user.sub}
+        FOR UPDATE OF d
+      `;
+      const existing = rows[0];
+      if (!existing) throw new AppError("DOCUMENT_NOT_FOUND", "Document not found", 404);
+      if (existing.status === "deleted") return existing;
+
+      await transaction`
+        UPDATE documents
+        SET status = 'deleting', active_document_version_id = NULL, updated_at = now()
+        WHERE id = ${id}
+      `;
+      await transaction`DELETE FROM document_chunks WHERE document_id = ${id}`;
+      return existing;
+    });
+
+    if (document.status !== "deleted") {
+      await deleteObject(document.object_key);
+      await sql.begin(async (transaction) => {
+        await transaction`DELETE FROM document_versions WHERE document_id = ${id}`;
+        await transaction`
+          UPDATE documents
+          SET status = 'deleted', deleted_at = COALESCE(deleted_at, now()), updated_at = now()
+          WHERE id = ${id}
+        `;
+      });
+    }
+
+    return reply.status(204).send();
+  });
 }
