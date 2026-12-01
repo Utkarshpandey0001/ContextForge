@@ -37,5 +37,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .status { display: inline-block; padding: .2rem .55rem; border-radius: 999px; background: #edf2f7; font-size: .85rem; }
 .list { display: grid; gap: .75rem; }
 .list-item { padding: 1rem; border: 1px solid var(--border); border-radius: 9px; background: white; }
+.answer { white-space: pre-wrap; line-height: 1.65; }
+.citations { display: flex; flex-wrap: wrap; gap: .5rem; }
+.citation { background: #edf2ff; color: #24418f; text-align: left; }
 h1, h2, p { margin-top: 0; }
 @media (max-width: 640px) { .nav { padding: 1rem; gap: .8rem; } }
