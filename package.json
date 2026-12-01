@@ -8,7 +8,11 @@
   ],
   "scripts": {
     "build": "bun run --filter '*' build",
+    "db:migrate": "bun run --cwd packages/database db:migrate",
     "dev": "bun run --filter '*' dev",
+    "dev:api": "bun run --cwd apps/api dev",
+    "dev:web": "bun run --cwd apps/web dev",
+    "dev:worker": "bun run --cwd apps/worker dev",
     "lint": "bun run --filter '*' lint",
     "typecheck": "bun run --filter '*' typecheck"
   },
