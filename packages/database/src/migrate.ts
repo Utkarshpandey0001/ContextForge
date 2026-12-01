@@ -1,5 +1,6 @@
 import { closeDatabase, getDatabase } from "./index";
 import { getConfig } from "@rag/config";
+import { fileURLToPath } from "node:url";
 
 const migrationsDirectory = new URL("../../../migrations/", import.meta.url);
 const sql = getDatabase();
@@ -12,7 +13,7 @@ await sql`
 `;
 
 const glob = new Bun.Glob("*.sql");
-const migrationNames = [...glob.scanSync({ cwd: migrationsDirectory.pathname })].sort();
+const migrationNames = [...glob.scanSync({ cwd: fileURLToPath(migrationsDirectory) })].sort();
 
 for (const name of migrationNames) {
   const existing = await sql<{ name: string }[]>`
@@ -24,7 +25,7 @@ for (const name of migrationNames) {
   const migration = (await Bun.file(new URL(name, migrationsDirectory)).text())
     .replaceAll("__EMBEDDING_DIMENSIONS__", String(getConfig().EMBEDDING_DIMENSIONS));
   await sql.begin(async (transaction) => {
-    await transaction.unsafe(migration);
+    await transaction.unsafe(migration).simple();
     await transaction`INSERT INTO schema_migrations (name) VALUES (${name})`;
   });
   console.info(`Applied migration ${name}`);
