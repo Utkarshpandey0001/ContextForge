@@ -4,6 +4,7 @@ import multipart from "@fastify/multipart";
 import Fastify, { type FastifyInstance } from "fastify";
 import { handleError } from "./errors";
 import { registerAuthRoutes } from "./routes/auth";
+import { registerChatRoutes } from "./routes/chat";
 import { registerDocumentRoutes } from "./routes/documents";
 import { registerWorkspaceRoutes } from "./routes/workspaces";
 
@@ -34,6 +35,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(registerAuthRoutes);
   await app.register(registerWorkspaceRoutes);
   await app.register(registerDocumentRoutes);
+  await app.register(registerChatRoutes);
 
   return app;
 }
