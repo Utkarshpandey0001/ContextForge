@@ -1,0 +1,11 @@
+{
+  "name": "@rag/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "dev": "bun --watch src/index.ts",
+    "lint": "bunx tsc --noEmit",
+    "typecheck": "bunx tsc --noEmit"
+  }
+}
