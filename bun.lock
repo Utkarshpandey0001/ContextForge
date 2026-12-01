@@ -21,11 +21,19 @@
         "zod": "^4.1.13",
       },
     },
+    "packages/database": {
+      "name": "@rag/database",
+      "dependencies": {
+        "@rag/config": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@rag/api": ["@rag/api@workspace:apps/api"],
 
     "@rag/config": ["@rag/config@workspace:packages/config"],
+
+    "@rag/database": ["@rag/database@workspace:packages/database"],
 
     "@rag/worker": ["@rag/worker@workspace:apps/worker"],
 
