@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { ZodError } from "zod";
 
 export class AppError extends Error {
   constructor(
@@ -13,15 +14,16 @@ export class AppError extends Error {
 
 export function handleError(error: Error, request: FastifyRequest, reply: FastifyReply): void {
   const appError = error instanceof AppError ? error : undefined;
+  const validationError = error instanceof ZodError;
 
-  if (!appError) {
+  if (!appError && !validationError) {
     request.log.error({ err: error }, "Unhandled request error");
   }
 
-  reply.status(appError?.statusCode ?? 500).send({
+  reply.status(appError?.statusCode ?? (validationError ? 400 : 500)).send({
     error: {
-      code: appError?.code ?? "INTERNAL_SERVER_ERROR",
-      message: appError?.message ?? "An unexpected error occurred",
+      code: appError?.code ?? (validationError ? "VALIDATION_ERROR" : "INTERNAL_SERVER_ERROR"),
+      message: appError?.message ?? (validationError ? "Request validation failed" : "An unexpected error occurred"),
       requestId: request.id,
     },
   });
