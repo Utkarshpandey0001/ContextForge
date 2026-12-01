@@ -1,4 +1,5 @@
 import { closeDatabase, getDatabase } from "./index";
+import { getConfig } from "@rag/config";
 
 const migrationsDirectory = new URL("../../../migrations/", import.meta.url);
 const sql = getDatabase();
@@ -20,7 +21,8 @@ for (const name of migrationNames) {
 
   if (existing.length > 0) continue;
 
-  const migration = await Bun.file(new URL(name, migrationsDirectory)).text();
+  const migration = (await Bun.file(new URL(name, migrationsDirectory)).text())
+    .replaceAll("__EMBEDDING_DIMENSIONS__", String(getConfig().EMBEDDING_DIMENSIONS));
   await sql.begin(async (transaction) => {
     await transaction.unsafe(migration);
     await transaction`INSERT INTO schema_migrations (name) VALUES (${name})`;

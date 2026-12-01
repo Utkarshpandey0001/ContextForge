@@ -90,7 +90,7 @@ CREATE TABLE document_chunks (
   page_number INTEGER CHECK (page_number > 0),
   section TEXT,
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-  embedding VECTOR(768) NOT NULL,
+  embedding VECTOR(__EMBEDDING_DIMENSIONS__) NOT NULL,
   search_vector TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT document_chunks_version_index_unique UNIQUE (document_version_id, chunk_index)

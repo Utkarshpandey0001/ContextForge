@@ -9,7 +9,7 @@ const environmentSchema = z
     GEMINI_API_KEY: z.string().min(1),
     GEMINI_MODEL: z.string().min(1).default("gemini-2.5-flash"),
     GEMINI_EMBEDDING_MODEL: z.string().min(1).default("gemini-embedding-001"),
-    EMBEDDING_DIMENSIONS: positiveInteger.default(768),
+    EMBEDDING_DIMENSIONS: positiveInteger.max(2_000).default(768),
     S3_ENDPOINT: z.string().url(),
     S3_REGION: z.string().min(1).default("auto"),
     S3_BUCKET: z.string().min(1),
