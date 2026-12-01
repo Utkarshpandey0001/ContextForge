@@ -7,5 +7,10 @@
     "dev": "bun --watch src/index.ts",
     "lint": "bunx tsc --noEmit",
     "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@rag/config": "workspace:*",
+    "fastify": "^5.12.8"
   }
 }
