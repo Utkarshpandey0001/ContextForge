@@ -1,5 +1,5 @@
 import { getDatabase } from "@rag/database";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { authenticate } from "../auth";
 import { AppError } from "../errors";
@@ -13,6 +13,16 @@ interface UserRow {
   id: string;
   email: string;
   password_hash: string;
+}
+
+function setSessionCookie(reply: FastifyReply, token: string): void {
+  reply.setCookie("rag_session", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60,
+  });
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -54,8 +64,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         { sub: result.user.id, email: result.user.email },
         { expiresIn: "1h" },
       );
+      setSessionCookie(reply, token);
       return reply.status(201).send({
-        token,
         user: { id: result.user.id, email: result.user.email },
         workspace: result.workspace,
       });
@@ -86,7 +96,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       { sub: user.id, email: user.email },
       { expiresIn: "1h" },
     );
-    return { token, user: { id: user.id, email: user.email } };
+    setSessionCookie(reply, token);
+    return { user: { id: user.id, email: user.email } };
   });
 
   app.get("/v1/auth/me", { preHandler: authenticate }, async (request) => ({

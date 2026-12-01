@@ -1,4 +1,5 @@
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
 import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -25,7 +26,11 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     origin: options.webUrl,
     credentials: true,
   });
-  await app.register(jwt, { secret: options.jwtSecret });
+  await app.register(cookie);
+  await app.register(jwt, {
+    secret: options.jwtSecret,
+    cookie: { cookieName: "rag_session", signed: false },
+  });
   await app.register(multipart, {
     limits: { files: 1, fileSize: options.maxUploadSizeMb * 1024 * 1024 },
   });
