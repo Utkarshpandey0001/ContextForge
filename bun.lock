@@ -25,6 +25,15 @@
     },
     "apps/worker": {
       "name": "@rag/worker",
+      "dependencies": {
+        "@rag/ai": "workspace:*",
+        "@rag/config": "workspace:*",
+        "@rag/database": "workspace:*",
+        "@rag/queue": "workspace:*",
+        "@rag/rag": "workspace:*",
+        "@rag/storage": "workspace:*",
+        "bullmq": "^5.66.0",
+      },
     },
     "packages/ai": {
       "name": "@rag/ai",
