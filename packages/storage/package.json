@@ -1,0 +1,14 @@
+{
+  "name": "@rag/storage",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "lint": "bunx tsc --noEmit",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@rag/config": "workspace:*"
+  }
+}
