@@ -234,4 +234,73 @@ export async function registerDocumentRoutes(app: FastifyInstance): Promise<void
 
     return reply.status(204).send();
   });
+
+  app.post("/v1/documents/:id/reindex", { preHandler: authenticate }, async (request, reply) => {
+    const { id } = documentParamsSchema.parse(request.params);
+    const config = getConfig();
+    const sql = getDatabase();
+    const documentVersionId = crypto.randomUUID();
+
+    const pending = await sql.begin(async (transaction) => {
+      const documents = await transaction<{
+        workspace_id: string;
+        object_key: string;
+      }[]>`
+        SELECT d.workspace_id, d.object_key
+        FROM documents d
+        JOIN workspace_members wm ON wm.workspace_id = d.workspace_id
+        WHERE d.id = ${id}
+          AND wm.user_id = ${request.user.sub}
+          AND d.deleted_at IS NULL
+          AND d.status NOT IN ('deleting', 'deleted')
+        FOR UPDATE OF d
+      `;
+      const document = documents[0];
+      if (!document) throw new AppError("DOCUMENT_NOT_FOUND", "Document not found", 404);
+      const versions = await transaction<{ next_version: number }[]>`
+        SELECT COALESCE(MAX(version), 0)::integer + 1 AS next_version
+        FROM document_versions WHERE document_id = ${id}
+      `;
+      const nextVersion = versions[0]?.next_version;
+      if (!nextVersion) throw new Error("Could not allocate the next document version");
+
+      await transaction`
+        INSERT INTO document_versions (
+          id, document_id, version, object_key, parser_version, chunker_version, embedding_model
+        ) VALUES (
+          ${documentVersionId}, ${id}, ${nextVersion}, ${document.object_key},
+          '1', '1', ${config.GEMINI_EMBEDDING_MODEL}
+        )
+      `;
+      const jobs = await transaction<{ id: string }[]>`
+        INSERT INTO ingestion_jobs (document_id, document_version_id, status)
+        VALUES (${id}, ${documentVersionId}, 'queued')
+        RETURNING id
+      `;
+      const ingestionJob = jobs[0];
+      if (!ingestionJob) throw new Error("Ingestion job insert returned no row");
+      return { ...document, nextVersion, ingestionJobId: ingestionJob.id };
+    });
+
+    try {
+      const bullmqJobId = await enqueueDocumentIngestion({
+        documentId: id,
+        documentVersionId,
+        workspaceId: pending.workspace_id,
+      });
+      await sql`
+        UPDATE ingestion_jobs SET bullmq_job_id = ${bullmqJobId} WHERE id = ${pending.ingestionJobId}
+      `;
+    } catch {
+      await sql`DELETE FROM document_versions WHERE id = ${documentVersionId}`;
+      throw new AppError("INGESTION_QUEUE_UNAVAILABLE", "Reindexing could not be queued", 503);
+    }
+
+    return reply.status(202).send({
+      documentId: id,
+      documentVersionId,
+      version: pending.nextVersion,
+      status: "queued",
+    });
+  });
 }
