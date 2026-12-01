@@ -23,6 +23,20 @@ const supportedMimeTypes = new Set([
   "text/plain",
 ]);
 
+const mimeTypeByExtension: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".md": "text/markdown",
+  ".markdown": "text/markdown",
+  ".txt": "text/plain",
+};
+
+function resolveMimeType(filename: string, reportedMimeType: string): string | undefined {
+  const lowerFilename = filename.toLowerCase();
+  const extension = Object.keys(mimeTypeByExtension).find((candidate) => lowerFilename.endsWith(candidate));
+  return extension ? mimeTypeByExtension[extension] : supportedMimeTypes.has(reportedMimeType) ? reportedMimeType : undefined;
+}
+
 function getMultipartField(fields: Record<string, unknown>, name: string): string | undefined {
   const field = fields[name];
   if (!field || typeof field !== "object" || !("value" in field)) return undefined;
@@ -38,7 +52,8 @@ export async function registerDocumentRoutes(app: FastifyInstance): Promise<void
     const workspaceId = uuidSchema.parse(getMultipartField(part.fields, "workspaceId"));
     await requireWorkspaceMembership(request.user.sub, workspaceId);
 
-    if (!supportedMimeTypes.has(part.mimetype)) {
+    const mimeType = resolveMimeType(part.filename, part.mimetype);
+    if (!mimeType) {
       throw new AppError(
         "UNSUPPORTED_DOCUMENT_TYPE",
         "Only PDF, DOCX, Markdown, and TXT files are supported",
@@ -61,7 +76,7 @@ export async function registerDocumentRoutes(app: FastifyInstance): Promise<void
     });
     const contentHash = new Bun.CryptoHasher("sha256").update(fileBuffer).digest("hex");
 
-    await uploadObject(objectKey, fileBuffer, part.mimetype);
+    await uploadObject(objectKey, fileBuffer, mimeType);
 
     const sql = getDatabase();
     let ingestionJobId: string;
@@ -73,7 +88,7 @@ export async function registerDocumentRoutes(app: FastifyInstance): Promise<void
             object_key, content_hash, status, current_version
           ) VALUES (
             ${documentId}, ${workspaceId}, ${request.user.sub}, ${part.filename},
-            ${part.mimetype}, ${fileBuffer.byteLength}, ${objectKey}, ${contentHash}, 'uploaded', 1
+            ${mimeType}, ${fileBuffer.byteLength}, ${objectKey}, ${contentHash}, 'uploaded', 1
           )
         `;
         await transaction`
