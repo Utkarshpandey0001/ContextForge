@@ -1,0 +1,131 @@
+name: ContextForge CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contextforge-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/web next typegen
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run build
+
+  publish:
+    needs: ci
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCKERHUB_USERNAME != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate the production URL
+        env:
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          if [[ ! "$PUBLIC_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+            echo 'Set PUBLIC_URL to the production HTTPS origin without a trailing slash.' >&2
+            exit 1
+          fi
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/setup-qemu-action@v4
+        if: vars.DEPLOY_PLATFORM == 'linux/arm64'
+      - uses: docker/setup-buildx-action@v4
+      - name: Publish the backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          platforms: ${{ vars.DEPLOY_PLATFORM || 'linux/amd64' }}
+          push: true
+          tags: docker.io/${{ vars.DOCKERHUB_USERNAME }}/contextforge-backend:${{ github.sha }}
+      - name: Publish the web image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          platforms: ${{ vars.DEPLOY_PLATFORM || 'linux/amd64' }}
+          push: true
+          tags: docker.io/${{ vars.DOCKERHUB_USERNAME }}/contextforge-web:${{ github.sha }}
+          build-args: NEXT_PUBLIC_API_URL=${{ vars.PUBLIC_URL }}
+
+  deploy:
+    needs: publish
+    if: vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Deploy the published images over SSH
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          BACKEND_IMAGE: docker.io/${{ vars.DOCKERHUB_USERNAME }}/contextforge-backend:${{ github.sha }}
+          WEB_IMAGE: docker.io/${{ vars.DOCKERHUB_USERNAME }}/contextforge-web:${{ github.sha }}
+        run: |
+          : "${DEPLOY_USER:?Set DEPLOY_USER}" "${DEPLOY_PATH:?Set DEPLOY_PATH}"
+          : "${DEPLOY_SSH_KEY:?Set DEPLOY_SSH_KEY}" "${DEPLOY_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f "$ssh_dir/key" "$ssh_dir/known_hosts" && rmdir "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          compose_base64=$(base64 -w 0 docker-compose.yml)
+          printf -v remote_command 'bash -s -- %q %q %q %q %q' \
+            "$DEPLOY_PATH" "$BACKEND_IMAGE" "$WEB_IMAGE" "$PUBLIC_URL" "$compose_base64"
+
+          ssh -i "$ssh_dir/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o ConnectTimeout=15 -l "$DEPLOY_USER" -- "$DEPLOY_HOST" "$remote_command" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          cd -- "$1"
+          test -r .env || { echo 'Create the server .env before deploying.' >&2; exit 1; }
+          release_dir=$(mktemp -d .release.XXXXXXXX)
+          trap 'rm -f "$release_dir/docker-compose.yml" "$release_dir/release.env" && rmdir "$release_dir"' EXIT
+          printf '%s' "$5" | base64 --decode > "$release_dir/docker-compose.yml"
+          printf 'BACKEND_IMAGE=%s\nWEB_IMAGE=%s\nWEB_URL=%s\nNEXT_PUBLIC_API_URL=%s\n' \
+            "$2" "$3" "$4" "$4" > "$release_dir/release.env"
+
+          compose=(docker compose --project-directory "$PWD" --env-file .env
+            --env-file "$release_dir/release.env" -f "$release_dir/docker-compose.yml")
+          "${compose[@]}" pull
+          "${compose[@]}" up -d --no-build --wait --wait-timeout 300
+          curl --fail --silent --show-error --retry 5 --max-time 20 "$4/health"
+          mv -- "$release_dir/docker-compose.yml" docker-compose.yml
+          mv -- "$release_dir/release.env" .deploy.env
+          REMOTE
