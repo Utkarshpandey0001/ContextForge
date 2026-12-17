@@ -9,7 +9,8 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY apps/web ./apps/web
 COPY packages ./packages
-RUN bun install --frozen-lockfile --filter '@rag/web'
+# Next.js uses the TypeScript dependency declared at the workspace root.
+RUN bun install --frozen-lockfile
 
 ARG NEXT_PUBLIC_API_URL=http://localhost:3001
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
